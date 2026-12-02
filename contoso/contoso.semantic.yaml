@@ -103,12 +103,22 @@ source:
     - prompt: Top 10 customers by total spend
       description: Ranked by their lifetime USD-converted revenue.
       tags: [customers, ranking]
-    - prompt: Best-selling product categories this year
-      description: Categories ordered by units sold and USD-revenue this year.
-      tags: [products, ranking]
+    - prompt: Summarise this month
+      description: The headline figures for this month against the same days a year earlier.
+      tags: [summary, time]
     - prompt: How does our gross margin compare year-over-year?
       description: Gross margin % per year, USD-normalised.
       tags: [margin, time]
+  # The business's headline figures, in the order a summary shows them: what a period's
+  # summary reports when the person asking has no role of their own. `with` is a figure
+  # written beside the line's own (units beside revenue).
+  headline:
+    - metric: revenue_usd
+      with: units_sold
+    - metric: gross_margin_pct
+    - metric: orders_count
+    - metric: avg_order_value_usd
+    - metric: customers_count
 
 ontology:
   entities:
@@ -756,6 +766,7 @@ algebra:
       language: duckdb-sql
       expr: SUM(sale.net_price * sale.quantity / sale.exchange_rate)
       defaultChart: line
+      direction: higher-is-good
       # G28 — money. Currency CODE resolves from conventions.reportingCurrency
       # at render (not carried here, not hardcoded $).
       format: { kind: currency, precision: 0 }
@@ -785,6 +796,7 @@ algebra:
       sourceColumn: sale.quantity
       expr: SUM(sale.quantity)
       defaultChart: bar
+      direction: higher-is-good
       schemaVersion: 1
     - id: orders_count
       name: orders_count
@@ -799,6 +811,7 @@ algebra:
       sourceColumn: sale.order_key
       expr: COUNT(DISTINCT sale.order_key)
       defaultChart: bar
+      direction: higher-is-good
       schemaVersion: 1
     - id: customers_count
       name: customers_count
@@ -813,6 +826,7 @@ algebra:
       sourceColumn: sale.customer_key
       expr: COUNT(DISTINCT sale.customer_key)
       defaultChart: kpi
+      direction: higher-is-good
       schemaVersion: 1
     - id: cogs_usd
       name: cogs_usd
@@ -826,6 +840,7 @@ algebra:
       language: duckdb-sql
       expr: SUM(sale.unit_cost * sale.quantity / sale.exchange_rate)
       defaultChart: line
+      # No direction: a cost that rises with sales is neither good nor bad on its own.
       format: { kind: currency, precision: 0 }
       schemaVersion: 1
 
@@ -841,6 +856,7 @@ algebra:
       derivedFrom: [revenue_usd, cogs_usd]
       expr: revenue_usd - cogs_usd
       defaultChart: line
+      direction: higher-is-good
       format: { kind: currency, precision: 0 }
       schemaVersion: 1
     - id: gross_margin_pct
@@ -855,6 +871,11 @@ algebra:
       derivedFrom: [gross_margin_usd, revenue_usd]
       expr: gross_margin_usd / NULLIF(revenue_usd, 0)
       defaultChart: line
+      direction: higher-is-good
+      # Needs attention below 55.8%. The rate is steady around 56% (55.5% to 56.7% a month in
+      # 2024 and 2025), so a period under 55.8% is a margin worth a look. As a fraction, as the
+      # metric is computed.
+      bound: { on: value, side: below, at: 0.558 }
       # G28 — a 0–1 rate. Declared so it renders "55.9%" on every surface
       # (axis / tooltip / KPI) instead of "0.6"; NEVER inferred from the value.
       format: { kind: percent, precision: 1 }
@@ -870,6 +891,7 @@ algebra:
       derivedFrom: [revenue_usd, orders_count]
       expr: revenue_usd / NULLIF(orders_count, 0)
       defaultChart: kpi
+      direction: higher-is-good
       format: { kind: currency, precision: 0 }
       schemaVersion: 1
     - id: units_per_order
@@ -884,6 +906,7 @@ algebra:
       derivedFrom: [units_sold, orders_count]
       expr: units_sold / NULLIF(orders_count, 0)
       defaultChart: kpi
+      direction: higher-is-good
       schemaVersion: 1
     # ── period-over-period comparisons (F-024 Layer 5) ──
     # Gap-safe: the compiler densifies the base metric against a calendar spine
@@ -901,6 +924,7 @@ algebra:
       language: duckdb-sql
       periodComparison: { kind: yoy, baseMetricId: revenue_usd }
       defaultChart: line
+      direction: higher-is-good
       schemaVersion: 1
     - id: revenue_usd_mom_pct
       name: revenue_usd_mom_pct
@@ -912,4 +936,5 @@ algebra:
       language: duckdb-sql
       periodComparison: { kind: mom, baseMetricId: revenue_usd }
       defaultChart: line
+      direction: higher-is-good
       schemaVersion: 1
