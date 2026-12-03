@@ -66,6 +66,10 @@ source:
       - date.fiscal_year
       - date.fiscal_quarter
       - date.fiscal_half_year
+  # How the business reads its own questions. The data is a snapshot that ends on
+  # conventions.dataAsOf, so "this month" is the month after its last day and holds no rows.
+  instructions:
+    - A summary, or an open question about how the business is doing, that names no period covers the last whole month.
   glossary:
     - term: active customer
       definition: A customer with one or more orders within the answer's time window.
@@ -103,8 +107,8 @@ source:
     - prompt: Top 10 customers by total spend
       description: Ranked by their lifetime USD-converted revenue.
       tags: [customers, ranking]
-    - prompt: Summarise this month
-      description: The headline figures for this month against the same days a year earlier.
+    - prompt: Summarise last month
+      description: The headline figures for the last whole month against the same month a year earlier.
       tags: [summary, time]
     - prompt: How does our gross margin compare year-over-year?
       description: Gross margin % per year, USD-normalised.
