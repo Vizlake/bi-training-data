@@ -66,10 +66,10 @@ source:
       - date.fiscal_year
       - date.fiscal_quarter
       - date.fiscal_half_year
-  # How the business reads its own questions. The data is a snapshot that ends on
-  # conventions.dataAsOf, so "this month" is the month after its last day and holds no rows.
-  instructions:
-    - A summary, or an open question about how the business is doing, that names no period covers the last whole month.
+    # The period a question means when it names none. The data is a snapshot that ends on
+    # dataAsOf, so "this month" is the month after its last day and holds no rows: a summary,
+    # a report or an open question that names no period covers the last whole month.
+    defaultPeriod: last_month
   glossary:
     - term: active customer
       definition: A customer with one or more orders within the answer's time window.
@@ -110,9 +110,9 @@ source:
     - prompt: Summarise last month
       description: The headline figures for the last whole month against the same month a year earlier.
       tags: [summary, time]
-    - prompt: How does our gross margin compare year-over-year?
-      description: Gross margin % per year, USD-normalised.
-      tags: [margin, time]
+    - prompt: Review last month by product category and store country
+      description: The headline figures for the last whole month, each broken down by product category and by store country.
+      tags: [report, summary, time]
   # The business's headline figures, in the order a summary shows them: what a period's
   # summary reports when the person asking has no role of their own. `with` is a figure
   # written beside the line's own (units beside revenue).
@@ -138,6 +138,14 @@ ontology:
         `NetPrice` or `UnitCost` directly across currencies — use the
         `revenue_usd` / `cogs_usd` metrics which include the FX conversion.
       synonyms: [line item, transaction]
+      # What a figure of a sale is broken down by on its page, in this order.
+      breakdowns:
+        - product.category_name
+        - store.country_name
+        - store.channel
+        - product.brand
+        - product.subcategory_name
+        - customer.continent
       schemaVersion: 1
     - id: order
       name: Order
