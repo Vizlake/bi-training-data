@@ -453,7 +453,7 @@ ontology:
         description: 'Year-and-quarter as a single label, e.g. "Q3-2024". Use for time-series sorted by quarter.',
         lineage: { sourceTable: date, sourceColumn: YearQuarter }, schemaVersion: 1 }
     - { id: date.year_month,      entityId: date, name: YearMonth,    dtype: string, nullable: false, role: attribute,
-        description: 'Year-and-month label, e.g. "July 2024". Canonical monthly grain.',
+        description: 'Year-and-month label, e.g. "July 2024": a month named as written. A trend by month groups by date.month_start.',
         lineage: { sourceTable: date, sourceColumn: YearMonth }, schemaVersion: 1 }
     - { id: date.month,           entityId: date, name: Month,        dtype: string, nullable: false, role: attribute,
         description: 'The month name without its year, "January" to "December": sort by date.month_number, and use date.year_month for a month of one year.',
@@ -660,13 +660,13 @@ algebra:
     # ("daily orders last 90 days", "weekly trend") route through
     # query_metric instead of speculatively trying it, falling back to
     # query_sql, and producing brittle column aliases.
-    - { id: date.date,            name: Date,             entityId: date,     propertyId: date.date,            dtype: date,     chartKind: temporal, hierarchy: [date.fiscal_year, date.fiscal_quarter, date.year_month, date.date], schemaVersion: 1 }
-    - { id: date.year,            name: 'Calendar year',  entityId: date,     propertyId: date.year,            dtype: int,      chartKind: temporal, hierarchy: [date.year, date.calendar_quarter, date.year_month, date.date], schemaVersion: 1 }
-    - { id: date.calendar_quarter, name: 'Calendar quarter', entityId: date,  propertyId: date.year_quarter,    dtype: string,   chartKind: temporal, hierarchy: [date.year, date.calendar_quarter, date.year_month, date.date], schemaVersion: 1 }
-    - { id: date.year_month,      name: 'Year-month',     entityId: date,     propertyId: date.year_month,      dtype: string,   chartKind: temporal, hierarchy: [date.fiscal_year, date.fiscal_quarter, date.year_month, date.date], schemaVersion: 1 }
+    - { id: date.date,            name: Date,             entityId: date,     propertyId: date.date,            dtype: date,     chartKind: temporal, hierarchy: [date.fiscal_year, date.fiscal_quarter, date.month_start, date.date], schemaVersion: 1 }
+    - { id: date.year,            name: 'Calendar year',  entityId: date,     propertyId: date.year,            dtype: int,      chartKind: temporal, hierarchy: [date.year, date.calendar_quarter, date.month_start, date.date], schemaVersion: 1 }
+    - { id: date.calendar_quarter, name: 'Calendar quarter', entityId: date,  propertyId: date.year_quarter,    dtype: string,   chartKind: temporal, hierarchy: [date.year, date.calendar_quarter, date.month_start, date.date], schemaVersion: 1 }
+    - { id: date.year_month,      name: 'Year-month',     entityId: date,     propertyId: date.year_month,      dtype: string,   chartKind: temporal, hierarchy: [date.fiscal_year, date.fiscal_quarter, date.month_start, date.date], schemaVersion: 1 }
     # A month name comes back January to December, and a weekday name Monday to Sunday, when a
     # breakdown ranks nothing; a top N still ranks by its figure.
-    - { id: date.month,           name: Month,            entityId: date,     propertyId: date.month,           dtype: string,   sortExpr: date.month_number, schemaVersion: 1 }
+    - { id: date.month,           name: 'Month of the year', entityId: date,  propertyId: date.month,           dtype: string,   sortExpr: date.month_number, schemaVersion: 1 }
     - { id: date.day_of_week,     name: 'Day of week',    entityId: date,     propertyId: date.day_of_week,     dtype: string,   sortExpr: 'EXTRACT(isodow FROM date.date)', schemaVersion: 1 }
     - { id: date.working_day,     name: 'Working day',    entityId: date,     propertyId: date.working_day,     dtype: int,      chartKind: categorical, schemaVersion: 1 }
     # ── derived grains (F-024) ─────────────────────────────────────────
@@ -677,8 +677,13 @@ algebra:
     # is a real DATE (sorts itself); half_year / iso_week are string labels
     # whose lexical order ≠ chronological, so each declares a `sortExpr` that
     # the compiler orders by (generalised G6).
+    # month_start is each month's first day, a real DATE whose `grain` says it
+    # stands for the whole month: it is written "Jul 2024" and compared month
+    # against month. date.year_month stays, for a month named as written.
+    - { id: date.month_start, name: Month, entityId: date, expr: "DATE_TRUNC('month', date.date)", dtype: date, grain: month, chartKind: temporal,
+        hierarchy: [date.fiscal_year, date.fiscal_quarter, date.month_start, date.date], schemaVersion: 1 }
     - { id: date.week_start, name: Week, entityId: date, expr: "DATE_TRUNC('week', date.date)", dtype: date, chartKind: temporal,
-        hierarchy: [date.year, date.fiscal_quarter, date.year_month, date.week_start, date.date], schemaVersion: 1 }
+        hierarchy: [date.year, date.fiscal_quarter, date.month_start, date.week_start, date.date], schemaVersion: 1 }
     - { id: date.half_year,  name: 'Half-year', entityId: date,
         expr: "EXTRACT(year FROM date.date) || '-H' || CEIL(EXTRACT(month FROM date.date) / 6.0)::INT",
         sortExpr: 'date.date', dtype: string, chartKind: temporal, schemaVersion: 1 }
@@ -701,11 +706,11 @@ algebra:
     - { id: date.fiscal_year, name: 'Fiscal year', entityId: date,
         expr: "'FY' || EXTRACT(year FROM date.date + INTERVAL '9 months')::INT",
         sortExpr: 'date.date', dtype: string, chartKind: temporal,
-        hierarchy: [date.fiscal_year, date.fiscal_quarter, date.year_month, date.date], schemaVersion: 1 }
+        hierarchy: [date.fiscal_year, date.fiscal_quarter, date.month_start, date.date], schemaVersion: 1 }
     - { id: date.fiscal_quarter, name: 'Fiscal quarter', entityId: date,
         expr: "'FY' || EXTRACT(year FROM date.date + INTERVAL '9 months')::INT || '-Q' || EXTRACT(quarter FROM date.date + INTERVAL '9 months')::INT",
         sortExpr: 'date.date', dtype: string, chartKind: temporal,
-        hierarchy: [date.fiscal_year, date.fiscal_quarter, date.year_month, date.date], schemaVersion: 1 }
+        hierarchy: [date.fiscal_year, date.fiscal_quarter, date.month_start, date.date], schemaVersion: 1 }
     - { id: date.fiscal_half_year, name: 'Fiscal half-year', entityId: date,
         expr: "'FY' || EXTRACT(year FROM date.date + INTERVAL '9 months')::INT || '-H' || CEIL(EXTRACT(month FROM date.date + INTERVAL '9 months') / 6.0)::INT",
         sortExpr: 'date.date', dtype: string, chartKind: temporal, schemaVersion: 1 }
@@ -932,7 +937,7 @@ algebra:
       description: |
         Year-over-year revenue growth: this period's revenue_usd vs the same
         period one year earlier, as a fraction. Needs a time axis — group by a
-        date grain (e.g. dimensions:['date.year_month']) or pass timeGrain.
+        date grain (e.g. dimensions:['date.month_start']) or pass timeGrain.
       language: duckdb-sql
       periodComparison: { kind: yoy, baseMetricId: revenue_usd }
       defaultChart: line
@@ -943,7 +948,7 @@ algebra:
       displayName: Revenue MoM %
       description: |
         Month-over-month revenue growth: this month's revenue_usd vs the prior
-        month, as a fraction. Needs a monthly time axis (date.year_month or
+        month, as a fraction. Needs a monthly time axis (date.month_start or
         timeGrain:'month').
       language: duckdb-sql
       periodComparison: { kind: mom, baseMetricId: revenue_usd }
