@@ -25,9 +25,10 @@ source:
   owner: Vizlake
   description: |
     Contoso is a fictional global retailer selling consumer electronics, home
-    appliances, and accessories. ~94k orders across 9.6 years (2016-05 →
-    2025-12), five trading currencies (USD/EUR/CAD/GBP/AUD), 8 product
-    categories, ~2.5k SKUs, 73 stores in 8 countries plus an Online store.
+    appliances, and accessories. ~94k orders from 18 May 2016 to 31 December
+    2025, so 2016 and FY2017 are partial years; five trading currencies
+    (USD/EUR/CAD/GBP/AUD), 8 product categories, ~2.5k SKUs, 73 stores in 8
+    countries plus an Online store.
     All transactional amounts are in the order's native currency; the
     `revenue_usd` and `cogs_usd` metrics convert to USD automatically via the
     `ExchangeRate` column on each sale.
@@ -70,17 +71,14 @@ source:
     # dataAsOf, so "this month" is the month after its last day and holds no rows: a summary,
     # a report or an open question that names no period covers the last whole month.
     defaultPeriod: last_month
-  # How the business wants its answers given, one rule a line with its reason: read on every
-  # answer, so only what the data forces.
+  # How the business wants its answers given, one rule a line with its reason. Read on every
+  # answer, so only what the data forces: the partial first years are a fact of the data, in the
+  # description, as a rule they turned "overall" questions to the whole history.
   instructions:
     - >-
       A profit (net, operating, or profit alone) is not in the data, which holds the cost of goods
       sold but no operating costs: asked for one, say so and give the gross margin, before
       operating costs, in its place. Never call the gross margin profit.
-    - >-
-      A period that holds 18 May 2016, the day the sales start (2016, FY2017, and the half, quarter
-      and month that hold it), is partial: an answer covering one says so, and a change measured
-      against one is not like for like.
   glossary:
     - term: active customer
       definition: A customer with one or more orders within the answer's time window.
