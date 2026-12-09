@@ -110,9 +110,9 @@ source:
         Seven digits, stored with no spaces or hyphens (`0303011`), and read
         out digit by digit: a code heard as "0303 011" is 0303011.
   examples:
-    - prompt: What was revenue last quarter?
-      description: USD-converted revenue for the most recent quarter in the data.
-      tags: [revenue, time]
+    - prompt: Walk me through last month from list price to gross margin
+      description: Sales at list price, less discounts, to revenue, less the cost of goods sold, to gross margin, for the last whole month.
+      tags: [margin, time]
     - prompt: Top 10 customers by total spend
       description: Ranked by their lifetime USD-converted revenue.
       tags: [customers, ranking]
