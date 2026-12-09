@@ -70,6 +70,17 @@ source:
     # dataAsOf, so "this month" is the month after its last day and holds no rows: a summary,
     # a report or an open question that names no period covers the last whole month.
     defaultPeriod: last_month
+  # How the business wants its answers given, one rule a line with its reason: read on every
+  # answer, so only what the data forces.
+  instructions:
+    - >-
+      Never give a net or operating profit, and never call the gross margin profit: the data holds
+      the cost of goods sold but no operating costs. Asked for profit, give the gross margin
+      (gross_margin_usd) and say it is before operating costs.
+    - >-
+      The sales start on 18 May 2016, so 2016, FY2017 and the half, quarter and month that hold
+      that day are partial: an answer covering one says so, and a change measured against one is
+      not like for like.
   glossary:
     - term: active customer
       definition: A customer with one or more orders within the answer's time window.
@@ -100,6 +111,13 @@ source:
       definition: |
         Seven digits, stored with no spaces or hyphens (`0303011`), and read
         out digit by digit: a code heard as "0303 011" is 0303011.
+    - term: margin bridge / list price to gross margin
+      definition: |
+        A period's sales from list price down to gross margin, as one query_metric
+        call of five figures in this order: list_sales_usd, discounts_usd,
+        revenue_usd, cogs_usd, gross_margin_usd. Sales at list price less
+        discounts is revenue; revenue less the cost of goods sold is the gross
+        margin.
   examples:
     - prompt: What was revenue last quarter?
       description: USD-converted revenue for the most recent quarter in the data.
@@ -291,7 +309,7 @@ ontology:
         description: 'Number of items sold in this line. Use the `units_sold` metric for aggregations.',
         lineage: { sourceTable: sales, sourceColumn: Quantity }, schemaVersion: 1 }
     - { id: sale.unit_price,    entityId: sale, name: UnitPrice,    dtype: decimal,   nullable: false, role: attribute, unit: '{native currency}',
-        description: 'Gross per-unit list price in the sale row''s CurrencyCode. NetPrice (after discount) is the column to aggregate, not this one.',
+        description: 'Gross per-unit list price in the sale row''s CurrencyCode, never below NetPrice. Revenue aggregates NetPrice; the list_sales_usd and discounts_usd metrics aggregate this, converted to USD.',
         lineage: { sourceTable: sales, sourceColumn: UnitPrice }, schemaVersion: 1 }
     - { id: sale.net_price,     entityId: sale, name: NetPrice,     dtype: decimal,   nullable: false, role: attribute, unit: '{native currency}',
         description: 'Per-unit price AFTER discount in the row''s CurrencyCode. Line revenue (native) = NetPrice * Quantity; for USD divide by ExchangeRate (which is native-per-USD). NEVER sum directly across rows — currencies differ AND the value is per-unit, not per-line. Use the `revenue_usd` metric.',
@@ -767,7 +785,7 @@ algebra:
     - { id: store.square_meters,  name: 'Store size (m²)', entityId: store,   propertyId: store.square_meters,  dtype: int,      schemaVersion: 1 }
 
   metrics:
-    # ── 6 atomic ──
+    # ── 9 atomic ──
     - id: revenue_usd
       name: revenue_usd
       displayName: Revenue (USD)
@@ -782,6 +800,10 @@ algebra:
       entityId: sale
       language: duckdb-sql
       expr: SUM(sale.net_price * sale.quantity / sale.exchange_rate)
+      # Revenue is the sales at list price less the discounts, computed on its own. Asked with those
+      # two, it draws as a waterfall down to it; as gross margin's first part, it is the subtotal on
+      # the way down to the margin.
+      decomposes: list_sales_usd - discounts_usd
       defaultChart: line
       direction: higher-is-good
       # G28 — money. Currency CODE resolves from conventions.reportingCurrency
@@ -858,6 +880,53 @@ algebra:
       expr: SUM(sale.unit_cost * sale.quantity / sale.exchange_rate)
       defaultChart: line
       # No direction: a cost that rises with sales is neither good nor bad on its own.
+      format: { kind: currency, precision: 0 }
+      schemaVersion: 1
+    - id: list_sales_usd
+      name: list_sales_usd
+      displayName: Sales at list price (USD)
+      description: |
+        Sales at list price, before discounts, USD-converted: SUM(UnitPrice *
+        Quantity / ExchangeRate). Less discounts_usd it is revenue_usd.
+        Verified ground truth: $233,692,557 over the full data window.
+      synonyms: [gross sales, list-price sales]
+      entityId: sale
+      language: duckdb-sql
+      expr: SUM(sale.unit_price * sale.quantity / sale.exchange_rate)
+      defaultChart: line
+      direction: higher-is-good
+      format: { kind: currency, precision: 0 }
+      schemaVersion: 1
+    - id: discounts_usd
+      name: discounts_usd
+      displayName: Discounts (USD)
+      description: |
+        The discount given off list price, USD-converted: SUM((UnitPrice -
+        NetPrice) * Quantity / ExchangeRate). About 5.9% of list-price sales in
+        every year of the data. Verified ground truth: $13,855,502.
+      synonyms: [markdowns, price reductions]
+      entityId: sale
+      language: duckdb-sql
+      expr: SUM((sale.unit_price - sale.net_price) * sale.quantity / sale.exchange_rate)
+      defaultChart: bar
+      # No direction: a discount that rises with sales is neither good nor bad on its own.
+      format: { kind: currency, precision: 0 }
+      schemaVersion: 1
+    - id: online_revenue_usd
+      name: online_revenue_usd
+      displayName: Online revenue (USD)
+      description: |
+        Revenue of the Online store, every web order wherever its customer is:
+        revenue_usd on store.channel 'Online'. 39% of revenue over the data
+        window ($86,290,067), from 15% in 2016 to 62% in 2024.
+      synonyms: [online sales, e-commerce revenue, web sales]
+      entityId: sale
+      language: duckdb-sql
+      expr: SUM(sale.net_price * sale.quantity / sale.exchange_rate)
+      filters:
+        - { property: store.channel, op: '=', value: Online }
+      defaultChart: line
+      direction: higher-is-good
       format: { kind: currency, precision: 0 }
       schemaVersion: 1
 
