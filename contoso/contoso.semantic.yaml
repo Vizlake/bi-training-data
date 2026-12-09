@@ -25,9 +25,10 @@ source:
   owner: Vizlake
   description: |
     Contoso is a fictional global retailer selling consumer electronics, home
-    appliances, and accessories. ~94k orders across 9.6 years (2016-05 →
-    2025-12), five trading currencies (USD/EUR/CAD/GBP/AUD), 8 product
-    categories, ~2.5k SKUs, 73 stores in 8 countries plus an Online store.
+    appliances, and accessories. ~94k orders from 18 May 2016 to 31 December
+    2025, so 2016 and FY2017 are partial years; five trading currencies
+    (USD/EUR/CAD/GBP/AUD), 8 product categories, ~2.5k SKUs, 73 stores in 8
+    countries plus an Online store.
     All transactional amounts are in the order's native currency; the
     `revenue_usd` and `cogs_usd` metrics convert to USD automatically via the
     `ExchangeRate` column on each sale.
@@ -70,6 +71,14 @@ source:
     # dataAsOf, so "this month" is the month after its last day and holds no rows: a summary,
     # a report or an open question that names no period covers the last whole month.
     defaultPeriod: last_month
+  # How the business wants its answers given, one rule a line with its reason. Read on every
+  # answer, so only what the data forces: the partial first years are a fact of the data, in the
+  # description, as a rule they turned "overall" questions to the whole history.
+  instructions:
+    - >-
+      A profit (net, operating, or profit alone) is not in the data, which holds the cost of goods
+      sold but no operating costs: asked for one, say so and give the gross margin, before
+      operating costs, in its place. Never call the gross margin profit.
   glossary:
     - term: active customer
       definition: A customer with one or more orders within the answer's time window.
@@ -101,9 +110,9 @@ source:
         Seven digits, stored with no spaces or hyphens (`0303011`), and read
         out digit by digit: a code heard as "0303 011" is 0303011.
   examples:
-    - prompt: What was revenue last quarter?
-      description: USD-converted revenue for the most recent quarter in the data.
-      tags: [revenue, time]
+    - prompt: Walk me through last month from list price to gross margin
+      description: Sales at list price, less discounts, to revenue, less the cost of goods sold, to gross margin, for the last whole month.
+      tags: [margin, time]
     - prompt: Top 10 customers by total spend
       description: Ranked by their lifetime USD-converted revenue.
       tags: [customers, ranking]
@@ -291,7 +300,7 @@ ontology:
         description: 'Number of items sold in this line. Use the `units_sold` metric for aggregations.',
         lineage: { sourceTable: sales, sourceColumn: Quantity }, schemaVersion: 1 }
     - { id: sale.unit_price,    entityId: sale, name: UnitPrice,    dtype: decimal,   nullable: false, role: attribute, unit: '{native currency}',
-        description: 'Gross per-unit list price in the sale row''s CurrencyCode. NetPrice (after discount) is the column to aggregate, not this one.',
+        description: 'Gross per-unit list price in the sale row''s CurrencyCode, never below NetPrice. Revenue aggregates NetPrice; the list_sales_usd and discounts_usd metrics aggregate this, converted to USD.',
         lineage: { sourceTable: sales, sourceColumn: UnitPrice }, schemaVersion: 1 }
     - { id: sale.net_price,     entityId: sale, name: NetPrice,     dtype: decimal,   nullable: false, role: attribute, unit: '{native currency}',
         description: 'Per-unit price AFTER discount in the row''s CurrencyCode. Line revenue (native) = NetPrice * Quantity; for USD divide by ExchangeRate (which is native-per-USD). NEVER sum directly across rows — currencies differ AND the value is per-unit, not per-line. Use the `revenue_usd` metric.',
@@ -767,7 +776,7 @@ algebra:
     - { id: store.square_meters,  name: 'Store size (m²)', entityId: store,   propertyId: store.square_meters,  dtype: int,      schemaVersion: 1 }
 
   metrics:
-    # ── 6 atomic ──
+    # ── 9 atomic ──
     - id: revenue_usd
       name: revenue_usd
       displayName: Revenue (USD)
@@ -782,6 +791,10 @@ algebra:
       entityId: sale
       language: duckdb-sql
       expr: SUM(sale.net_price * sale.quantity / sale.exchange_rate)
+      # Revenue is the sales at list price less the discounts, computed on its own. Asked with those
+      # two, it draws as a waterfall down to it; as gross margin's first part, it is the subtotal on
+      # the way down to the margin.
+      decomposes: list_sales_usd - discounts_usd
       defaultChart: line
       direction: higher-is-good
       # G28 — money. Currency CODE resolves from conventions.reportingCurrency
@@ -858,6 +871,53 @@ algebra:
       expr: SUM(sale.unit_cost * sale.quantity / sale.exchange_rate)
       defaultChart: line
       # No direction: a cost that rises with sales is neither good nor bad on its own.
+      format: { kind: currency, precision: 0 }
+      schemaVersion: 1
+    - id: list_sales_usd
+      name: list_sales_usd
+      displayName: Sales at list price (USD)
+      description: |
+        Sales at list price, before discounts, USD-converted: SUM(UnitPrice *
+        Quantity / ExchangeRate). Less discounts_usd it is revenue_usd.
+        Verified ground truth: $233,692,557 over the full data window.
+      synonyms: [gross sales, list-price sales]
+      entityId: sale
+      language: duckdb-sql
+      expr: SUM(sale.unit_price * sale.quantity / sale.exchange_rate)
+      defaultChart: line
+      direction: higher-is-good
+      format: { kind: currency, precision: 0 }
+      schemaVersion: 1
+    - id: discounts_usd
+      name: discounts_usd
+      displayName: Discounts (USD)
+      description: |
+        The discount given off list price, USD-converted: SUM((UnitPrice -
+        NetPrice) * Quantity / ExchangeRate). About 5.9% of list-price sales in
+        every year of the data. Verified ground truth: $13,855,502.
+      synonyms: [markdowns, price reductions]
+      entityId: sale
+      language: duckdb-sql
+      expr: SUM((sale.unit_price - sale.net_price) * sale.quantity / sale.exchange_rate)
+      defaultChart: bar
+      # No direction: a discount that rises with sales is neither good nor bad on its own.
+      format: { kind: currency, precision: 0 }
+      schemaVersion: 1
+    - id: online_revenue_usd
+      name: online_revenue_usd
+      displayName: Online revenue (USD)
+      description: |
+        Revenue of the Online store, every web order wherever its customer is:
+        revenue_usd on store.channel 'Online'. 39% of revenue over the data
+        window ($86,290,067), from 15% in 2016 to 62% in 2024.
+      synonyms: [online sales, e-commerce revenue, web sales]
+      entityId: sale
+      language: duckdb-sql
+      expr: SUM(sale.net_price * sale.quantity / sale.exchange_rate)
+      filters:
+        - { property: store.channel, op: '=', value: Online }
+      defaultChart: line
+      direction: higher-is-good
       format: { kind: currency, precision: 0 }
       schemaVersion: 1
 
